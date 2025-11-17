@@ -135,5 +135,37 @@ function xmldb_quiz_upgrade($oldversion) {
     // Automatically generated Moodle v5.3.0 release upgrade line.
     // Put any upgrade step following this.
 
+    if ($oldversion < 2026100501) {
+        $table = new xmldb_table('quiz_attempts');
+        $field = new xmldb_field('gradehighest', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, 0);
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        upgrade_mod_savepoint(true, 2026100501, 'quiz');
+    }
+
+    if ($oldversion < 2026100502) {
+        $table = new xmldb_table('quiz_attempts');
+        $field = new xmldb_field('attemptfirst', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, 0);
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        upgrade_mod_savepoint(true, 2026100502, 'quiz');
+    }
+
+    if ($oldversion < 2026100503) {
+        $table = new xmldb_table('quiz_attempts');
+        $field = new xmldb_field('attemptlast', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, 0);
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        upgrade_mod_savepoint(true, 2026100503, 'quiz');
+    }
+
+    if ($oldversion < 2026100504) {
+        \mod_quiz\grade_attempt_tracker::calculate_all_queued();
+        upgrade_mod_savepoint(true, 2026100504, 'quiz');
+    }
+
     return true;
 }

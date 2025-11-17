@@ -24,6 +24,6 @@
 
 defined('MOODLE_INTERNAL') || die();
 
-$plugin->version = 2026100500;
+$plugin->version = 2026100504;
 $plugin->requires = 2026100200;
 $plugin->component = 'mod_quiz';
