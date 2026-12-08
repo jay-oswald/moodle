@@ -141,13 +141,17 @@ if ($options['unset-ui-upgrade-lock']) {
     cli_writeln(get_string('cliupgradeunsetlock', 'admin'));
 }
 
-$allhash = core_component::get_all_component_hash();
+// Let core and plugins declare whether this upgrade requires maintenance mode.
+$maintenancecheck = \core\di::get(\core\hook\manager::class)->dispatch(
+    new \core\hook\upgrade\maintenance_required_check()
+);
 
-// Initialise allcomponent hash if not set. It will be correctly set after upgrade.
-$CFG->allcomponenthash = $CFG->allcomponenthash ?? '';
 if (!$options['maintenance']) {
-    if ($allhash !== $CFG->allcomponenthash) {
+    if ($maintenancecheck->is_maintenance_required()) {
         // Throw an error here, we can't proceed, this needs to set maintenance.
+        foreach ($maintenancecheck->get_reasons() as $reason) {
+            cli_writeln($reason);
+        }
         cli_error(get_string('cliupgrademaintenancerequired', 'core_admin'), 2);
     }
 
@@ -171,10 +175,13 @@ if ($options['is-pending'] || $options['is-maintenance-required']) {
         cli_error(get_string('cliupgradepending', 'core_admin'), 2);
     }
 
-    // Can we do this safely with no maintenance/outage? Detect if there is a schema or other application state change.
-    if ($allhash !== $CFG->allcomponenthash) {
-        // State change here, we need to do this in maintenance.
+    // Can we do this safely with no maintenance/outage? Core and plugins can declare that it is not safe.
+    if ($maintenancecheck->is_maintenance_required()) {
+        // We need to do this in maintenance.
         cli_writeln(get_string('cliupgradepending', 'core_admin'));
+        foreach ($maintenancecheck->get_reasons() as $reason) {
+            cli_writeln($reason);
+        }
         cli_error(get_string('cliupgrademaintenancerequired', 'core_admin'), 2);
     }
 

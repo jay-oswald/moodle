@@ -135,6 +135,11 @@ $callbacks = [
         'callback' => [\core\oauth2\hook_callbacks::class, 'provide_di_configuration'],
     ],
     [
+        'hook' => \core\hook\upgrade\maintenance_required_check::class,
+        'callback' => [\core\upgrade\hook_callbacks::class, 'check_components_changed'],
+        'priority' => 1000,
+    ],
+    [
         'hook' => \core_files\hook\before_file_created::class,
         'callback' => [\core_files\redactor\hook_listener::class, 'file_redaction_handler'],
     ],

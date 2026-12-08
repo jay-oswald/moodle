@@ -151,6 +151,7 @@ $string['cliupgradecompletenomaintenanceupgrade'] = 'To purge remaining caches a
   php admin/cli/purge_caches.php --other
 
 You should perform these purges in isolation, with a gap between commands, to reduce load spikes on the web server.';
+$string['cliupgradecomponentschanged'] = 'The code or versions of one or more components have changed.';
 $string['cliupgradedefault'] = 'New setting: {$a}';
 $string['cliupgradedefaultheading'] = 'Setting new default values';
 $string['cliupgradedefaultverbose'] = 'New setting: {$a->name}, Default value: {$a->defaultsetting}';
