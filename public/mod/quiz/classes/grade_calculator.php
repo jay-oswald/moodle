@@ -166,6 +166,8 @@ class grade_calculator {
             $userid = $USER->id;
         }
 
+        grade_attempt_tracker::calculate_quiz_user_attempts($quiz->id, $userid);
+
         // Calculate the best grade.
         $bestgrade = $this->compute_final_grade($userid, $attempts);
         $bestgrade = quiz_rescale_grade($bestgrade, $quiz, false);
@@ -202,7 +204,8 @@ class grade_calculator {
      */
     protected function compute_final_grade($userid, ?array $attempts = null) {
         $quiz  = $this->quizobj->get_quiz();
-        $grademethod = $quiz->grademethod;
+        // The grading method can be either a string or an integer (MDL-88180).
+        $grademethod = (string)$quiz->grademethod;
 
         return match ($grademethod) {
             QUIZ_ATTEMPTFIRST,
@@ -262,7 +265,7 @@ class grade_calculator {
 
         $param = [];
 
-        $where = match ($quiz->grademethod) {
+        $where = match ((string)$quiz->grademethod) {
             QUIZ_GRADEAVERAGE => "quiza.state = '" . quiz_attempt::FINISHED . "' AND",
             default => 'quiza.' . grade_attempt_tracker::get_best_attempt_column($quiz->grademethod) . ' = 1 AND',
         };
@@ -283,6 +286,7 @@ class grade_calculator {
                 FROM {quiz_attempts} quiza
                 WHERE
                     $where
+                    quiza.preview = 0 AND
                     quiza.quiz = :quizid
                 GROUP BY quiza.userid";
 

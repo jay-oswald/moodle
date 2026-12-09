@@ -1954,6 +1954,7 @@ class quiz_attempt {
      */
     protected function recompute_final_grade(): void {
         $this->quizobj->get_grade_calculator()->recompute_final_grade($this->get_userid());
+        grade_attempt_tracker::refresh_attempt_flags($this->attempt);
     }
 
     /**

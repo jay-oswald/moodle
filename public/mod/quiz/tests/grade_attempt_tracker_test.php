@@ -72,12 +72,25 @@ final class grade_attempt_tracker_test extends \advanced_testcase {
         $this->assertEquals(1, $DB->get_field('quiz_attempts', 'attemptlast', ['id' => $secondattempt->id]));
         $this->assertEquals(0, $DB->get_field('quiz_attempts', 'attemptlast', ['id' => $attempt->id]));
 
-        quiz_delete_attempt($attempt->id, $quiz);
-        $remaining = $DB->get_record('quiz_attempts', ['id' => $secondattempt->id], '*', MUST_EXIST);
+        $secondobj->process_grade_submission(time());
+        $this->setAdminUser();
+        $attemptobj->get_question_usage()->manual_grade(1, 'Regraded', 0, FORMAT_HTML);
+        $attemptobj->process_submitted_actions(time(), false, ['slots' => '']);
+        $secondobj->get_question_usage()->manual_grade(1, 'Regraded', 1, FORMAT_HTML);
+        $secondobj->process_submitted_actions(time(), false, ['slots' => '']);
+        $this->assertEquals(1, $secondobj->get_attempt()->gradehighest);
+        $this->assertEquals(100, $DB->get_field('quiz_grades', 'grade', ['quiz' => $quiz->id, 'userid' => $user->id]));
+
+        // Saving the same attempt object again must not restore its previous flags.
+        $secondobj->process_submitted_actions(time(), false, ['slots' => '']);
+        $this->assertEquals(1, $DB->get_field('quiz_attempts', 'gradehighest', ['id' => $secondattempt->id]));
+
+        quiz_delete_attempt($secondattempt->id, $quiz);
+        $remaining = $DB->get_record('quiz_attempts', ['id' => $attempt->id], '*', MUST_EXIST);
         $this->assertEquals(1, $remaining->attemptfirst);
         $this->assertEquals(1, $remaining->attemptlast);
-        $this->assertEquals(0, $remaining->gradehighest);
-        $this->assertFalse($DB->record_exists('quiz_grades', ['quiz' => $quiz->id, 'userid' => $user->id]));
+        $this->assertEquals(1, $remaining->gradehighest);
+        $this->assertEquals(0, $DB->get_field('quiz_grades', 'grade', ['quiz' => $quiz->id, 'userid' => $user->id]));
     }
 
     /**
@@ -126,6 +139,45 @@ final class grade_attempt_tracker_test extends \advanced_testcase {
         $this->assertEquals(0, $record->attemptlast);
         $this->assertEquals(0, $updated->attemptfirst);
         $this->assertEquals(0, $DB->get_field('quiz_attempts', 'gradehighest', ['id' => $preview->id]));
+    }
+
+    /**
+     * Preview attempts must not be selected over real attempts.
+     */
+    public function test_preview_attempts_are_ignored(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $quiz = $this->getDataGenerator()->get_plugin_generator('mod_quiz')->create_instance(['course' => $course->id]);
+        $user = $this->getDataGenerator()->create_user();
+        $attempt = (object)[
+            'quiz' => $quiz->id,
+            'userid' => $user->id,
+            'attempt' => 1,
+            'state' => quiz_attempt::FINISHED,
+            'sumgrades' => 40,
+            'uniqueid' => 3000,
+            'layout' => '',
+            'preview' => 0,
+        ];
+        $attempt->id = $DB->insert_record('quiz_attempts', $attempt);
+        $preview = clone $attempt;
+        unset($preview->id);
+        $preview->attempt = 2;
+        $preview->sumgrades = 90;
+        $preview->uniqueid++;
+        $preview->preview = 1;
+        $preview->id = $DB->insert_record('quiz_attempts', $preview);
+
+        grade_attempt_tracker::calculate_quiz($quiz->id);
+
+        $real = $DB->get_record('quiz_attempts', ['id' => $attempt->id], '*', MUST_EXIST);
+        $previewrecord = $DB->get_record('quiz_attempts', ['id' => $preview->id], '*', MUST_EXIST);
+        foreach (['gradehighest', 'attemptfirst', 'attemptlast'] as $field) {
+            $this->assertEquals(1, $real->$field);
+            $this->assertEquals(0, $previewrecord->$field);
+        }
     }
 
     /**

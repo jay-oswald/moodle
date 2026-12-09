@@ -59,8 +59,6 @@ class grade_attempt_tracker {
      * @param attempt_state_changed $hook
      */
     public static function attempt_state_changed(attempt_state_changed $hook): void {
-        global $DB;
-
         $updatedattempt = $hook->get_updated_attempt();
         $attempt = $updatedattempt ?? $hook->get_original_attempt();
         if ($attempt->preview) {
@@ -70,17 +68,27 @@ class grade_attempt_tracker {
         self::calculate_quiz_user_attempts($attempt->quiz, $attempt->userid);
 
         if ($updatedattempt !== null) {
-            // Keep the caller's record in sync so later saves do not overwrite the recalculated flags.
-            $flags = $DB->get_record(
-                'quiz_attempts',
-                ['id' => $updatedattempt->id],
-                'gradehighest, attemptfirst, attemptlast',
-                MUST_EXIST,
-            );
-            $updatedattempt->gradehighest = $flags->gradehighest;
-            $updatedattempt->attemptfirst = $flags->attemptfirst;
-            $updatedattempt->attemptlast = $flags->attemptlast;
+            self::refresh_attempt_flags($updatedattempt);
         }
+    }
+
+    /**
+     * Refresh an in-memory attempt after its best-attempt flags have been recalculated.
+     *
+     * @param \stdClass $attempt
+     */
+    public static function refresh_attempt_flags(\stdClass $attempt): void {
+        global $DB;
+
+        $flags = $DB->get_record(
+            'quiz_attempts',
+            ['id' => $attempt->id],
+            'gradehighest, attemptfirst, attemptlast',
+            MUST_EXIST,
+        );
+        $attempt->gradehighest = $flags->gradehighest;
+        $attempt->attemptfirst = $flags->attemptfirst;
+        $attempt->attemptlast = $flags->attemptlast;
     }
 
     /**
@@ -243,7 +251,8 @@ class grade_attempt_tracker {
 
         $sql = "SELECT DISTINCT qa.quiz
                   FROM {quiz_attempts} qa
-                 WHERE qa.state $statesql";
+                 WHERE qa.state $statesql
+                   AND qa.preview = 0";
 
         $quizids = $DB->get_fieldset_sql($sql, $stateparams);
 
