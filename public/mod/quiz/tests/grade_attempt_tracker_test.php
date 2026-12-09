@@ -16,6 +16,10 @@
 
 namespace mod_quiz;
 
+use core\di;
+use core\hook\manager;
+use mod_quiz\hook\attempt_state_changed;
+
 /**
  * Unit tests for best attempt tracking.
  *
@@ -26,6 +30,104 @@ namespace mod_quiz;
  * @covers \mod_quiz\grade_attempt_tracker
  */
 final class grade_attempt_tracker_test extends \advanced_testcase {
+    /**
+     * Submission, grading and deletion update flags before the final grade is calculated.
+     */
+    public function test_attempt_lifecycle_updates_best_attempts(): void {
+        global $DB, $CFG;
+
+        require_once($CFG->dirroot . '/mod/quiz/locallib.php');
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        $user = $this->getDataGenerator()->create_user();
+        $quizgenerator = $this->getDataGenerator()->get_plugin_generator('mod_quiz');
+        $quiz = $quizgenerator->create_instance(['course' => $course->id, 'grade' => 100, 'sumgrades' => 1]);
+        $questiongenerator = $this->getDataGenerator()->get_plugin_generator('core_question');
+        $category = $questiongenerator->create_question_category();
+        $question = $questiongenerator->create_question('shortanswer', null, ['category' => $category->id]);
+        quiz_add_quiz_question($question->id, $quiz);
+
+        $this->setUser($user);
+        $attempt = $quizgenerator->create_attempt($quiz->id, $user->id);
+        $attemptobj = quiz_attempt::create($attempt->id);
+        $attemptobj->process_submitted_actions(time(), false, [1 => ['answer' => 'frog']]);
+        $attemptobj->process_submit(time(), false);
+        $submitted = $DB->get_record('quiz_attempts', ['id' => $attempt->id], '*', MUST_EXIST);
+        $this->assertEquals(1, $submitted->attemptfirst);
+        $this->assertEquals(1, $submitted->attemptlast);
+        $this->assertEquals(0, $submitted->gradehighest);
+
+        // Use the same object to ensure its stale fields do not overwrite the submitted flags.
+        $attemptobj->process_grade_submission(time());
+        $finished = $DB->get_record('quiz_attempts', ['id' => $attempt->id], '*', MUST_EXIST);
+        $this->assertEquals(1, $finished->attemptfirst);
+        $this->assertEquals(1, $finished->attemptlast);
+        $this->assertEquals(1, $finished->gradehighest);
+        $this->assertEquals(100, $DB->get_field('quiz_grades', 'grade', ['quiz' => $quiz->id, 'userid' => $user->id]));
+
+        $secondattempt = $quizgenerator->create_attempt($quiz->id, $user->id);
+        $secondobj = quiz_attempt::create($secondattempt->id);
+        $secondobj->process_submit(time(), false);
+        $this->assertEquals(1, $DB->get_field('quiz_attempts', 'attemptlast', ['id' => $secondattempt->id]));
+        $this->assertEquals(0, $DB->get_field('quiz_attempts', 'attemptlast', ['id' => $attempt->id]));
+
+        quiz_delete_attempt($attempt->id, $quiz);
+        $remaining = $DB->get_record('quiz_attempts', ['id' => $secondattempt->id], '*', MUST_EXIST);
+        $this->assertEquals(1, $remaining->attemptfirst);
+        $this->assertEquals(1, $remaining->attemptlast);
+        $this->assertEquals(0, $remaining->gradehighest);
+        $this->assertFalse($DB->record_exists('quiz_grades', ['quiz' => $quiz->id, 'userid' => $user->id]));
+    }
+
+    /**
+     * A transition out of a tracked state clears stale flags even when no eligible attempt remains.
+     */
+    public function test_attempt_state_change_clears_flags(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $quizgenerator = $this->getDataGenerator()->get_plugin_generator('mod_quiz');
+        $quiz = $quizgenerator->create_instance(['course' => $course->id]);
+        $user = $this->getDataGenerator()->create_user();
+        $attempt = (object) [
+            'quiz' => $quiz->id,
+            'userid' => $user->id,
+            'attempt' => 1,
+            'state' => quiz_attempt::FINISHED,
+            'sumgrades' => 10,
+            'uniqueid' => 1000,
+            'layout' => '',
+            'gradehighest' => 1,
+            'attemptfirst' => 1,
+            'attemptlast' => 1,
+        ];
+        $attempt->id = $DB->insert_record('quiz_attempts', $attempt);
+        $preview = clone $attempt;
+        unset($preview->id);
+        $preview->uniqueid++;
+        $preview->preview = 1;
+        $preview->sumgrades = 100;
+        $preview->gradehighest = 0;
+        $preview->attemptfirst = 0;
+        $preview->attemptlast = 0;
+        $preview->id = $DB->insert_record('quiz_attempts', $preview);
+        $original = $DB->get_record('quiz_attempts', ['id' => $attempt->id], '*', MUST_EXIST);
+        $updated = clone $original;
+        $updated->state = quiz_attempt::ABANDONED;
+        $DB->update_record('quiz_attempts', $updated);
+
+        di::get(manager::class)->dispatch(new attempt_state_changed($original, $updated));
+
+        $record = $DB->get_record('quiz_attempts', ['id' => $attempt->id], '*', MUST_EXIST);
+        $this->assertEquals(0, $record->gradehighest);
+        $this->assertEquals(0, $record->attemptfirst);
+        $this->assertEquals(0, $record->attemptlast);
+        $this->assertEquals(0, $updated->attemptfirst);
+        $this->assertEquals(0, $DB->get_field('quiz_attempts', 'gradehighest', ['id' => $preview->id]));
+    }
+
     /**
      * Test that calculate_quiz correctly updates the best attempt columns for a quiz.
      *

@@ -26,6 +26,10 @@ defined('MOODLE_INTERNAL') || die();
 
 $callbacks = [
     [
+        'hook' => \mod_quiz\hook\attempt_state_changed::class,
+        'callback' => [\mod_quiz\grade_attempt_tracker::class, 'attempt_state_changed'],
+    ],
+    [
         'hook' => \core_group\hook\after_group_membership_added::class,
         'callback' => [\mod_quiz\local\override_manager::class, 'after_group_membership_added'],
     ],

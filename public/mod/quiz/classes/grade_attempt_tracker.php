@@ -16,10 +16,11 @@
 
 namespace mod_quiz;
 
-use mod_quiz\task\quiz_calculate_best_attempts_for_quiz;
 use core\task\manager;
 use core\output\progress_trace;
 use core\output\progress_trace\null_progress_trace;
+use mod_quiz\hook\attempt_state_changed;
+use mod_quiz\task\quiz_calculate_best_attempts_for_quiz;
 
 /**
  * Controls all logic to calculate, store and retrieve best attempts for quizzes.
@@ -51,6 +52,36 @@ class grade_attempt_tracker {
 
     /** @var bool Whether the shutdown handler has been registered. */
     private static bool $shutdownregistered = false;
+
+    /**
+     * Recalculate the affected user's best attempts after an attempt changes state.
+     *
+     * @param attempt_state_changed $hook
+     */
+    public static function attempt_state_changed(attempt_state_changed $hook): void {
+        global $DB;
+
+        $updatedattempt = $hook->get_updated_attempt();
+        $attempt = $updatedattempt ?? $hook->get_original_attempt();
+        if ($attempt->preview) {
+            return;
+        }
+
+        self::calculate_quiz_user_attempts($attempt->quiz, $attempt->userid);
+
+        if ($updatedattempt !== null) {
+            // Keep the caller's record in sync so later saves do not overwrite the recalculated flags.
+            $flags = $DB->get_record(
+                'quiz_attempts',
+                ['id' => $updatedattempt->id],
+                'gradehighest, attemptfirst, attemptlast',
+                MUST_EXIST,
+            );
+            $updatedattempt->gradehighest = $flags->gradehighest;
+            $updatedattempt->attemptfirst = $flags->attemptfirst;
+            $updatedattempt->attemptlast = $flags->attemptlast;
+        }
+    }
 
     /**
      * Output a trace message to CLI trace output or a null trace based on runtime context.
@@ -95,6 +126,7 @@ class grade_attempt_tracker {
         $sql = "SELECT DISTINCT qa.userid
                   FROM {quiz_attempts} qa
                  WHERE qa.state $statesql
+                   AND qa.preview = 0
                    AND qa.quiz = :quiz";
 
         $params = array_merge($stateparams, ['quiz' => $quizid]);
@@ -160,17 +192,13 @@ class grade_attempt_tracker {
         ]);
         $attempts = $DB->get_records_select(
             'quiz_attempts',
-            "quiz = :quiz AND userid = :userid AND state $statesql",
+            "quiz = :quiz AND userid = :userid AND preview = 0 AND state $statesql",
             $params,
             'attempt ASC'
         );
 
-        if (!$attempts) {
-            return;
-        }
-
-        $firstid = reset($attempts)->id;
-        $lastid = end($attempts)->id;
+        $firstid = $attempts ? reset($attempts)->id : null;
+        $lastid = $attempts ? end($attempts)->id : null;
 
         $highestid = null;
         $maxgrade = null;
